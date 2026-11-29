@@ -80,10 +80,12 @@ The app will be available at `http://localhost:3001` (and on your LAN IP when `H
 
 The included `docker-compose.yml` runs Poll Walker with a PostgreSQL 17 database (persisted in a Docker volume) behind an Nginx reverse proxy (pre-configured for SSE streaming and gzip).
 
-1. (Optional) Create a `.env` file from the example to customize ports or IP deduplication:
+1. Create a `.env` file and set a strong `POSTGRES_PASSWORD` (Docker Compose requires it and will refuse to start without one):
    ```bash
    cp .env.example .env
+   openssl rand -hex 24
    ```
+   Paste the generated value into `POSTGRES_PASSWORD` in `.env` (using hex avoids special characters that would need URL-encoding in `DATABASE_URL`).
 
 2. Build and start the containers:
    ```bash
@@ -108,7 +110,7 @@ Configure the server using environment variables (or `.env` when using Docker Co
 | `DATABASE_URL` | *(required / PG env vars)* | PostgreSQL connection string (e.g. `postgres://pollwalker:pollwalker@localhost:5432/pollwalker`). Automatically wired in Docker Compose. |
 | `POSTGRES_DB` | `pollwalker` | *(Docker Compose)* PostgreSQL database name. |
 | `POSTGRES_USER` | `pollwalker` | *(Docker Compose)* PostgreSQL username. |
-| `POSTGRES_PASSWORD` | `pollwalker` | *(Docker Compose)* PostgreSQL password. |
+| `POSTGRES_PASSWORD` | *(required)* | *(Docker Compose)* PostgreSQL password. Required in `.env` — generate a URL-safe one with `openssl rand -hex 24`. |
 | `ENFORCE_IP_DEDUP` | `true` | Deduplicate votes by hashed client IP in addition to cookies. Set to `false` for shared office/event Wi-Fi. |
 | `IP_HASH_SECRET` | *(auto-generated)* | Secret key for HMAC-hashing client IPs. If unset or empty, a random secret is generated once and persisted in PostgreSQL (`app_settings`). |
 | `RETENTION_DAYS` | `365` | Polls with no activity (creation or votes) for this many days are deleted, along with their options and votes. Invalid or non-positive values fall back to `365`. |

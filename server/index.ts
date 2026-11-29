@@ -254,6 +254,7 @@ app.get('/api/polls/:id', (req: Request<{ id: string }>, res: Response) => {
       return res.status(404).json({ error: 'Poll not found.' });
     }
 
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ poll });
   } catch (err) {
     console.error('Failed to fetch poll:', err);

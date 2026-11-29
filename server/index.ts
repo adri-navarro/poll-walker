@@ -5,10 +5,13 @@ import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cookieParser from 'cookie-parser';
 import {
+  checkDbHealth,
+  closeDb,
   createPoll,
   deleteExpiredPolls,
   getPoll,
   hashIp,
+  initDb,
   listRecentPolls,
   recordVote,
   updateVote,
@@ -62,34 +65,44 @@ function getOrCreateVoterToken(req: Request, res: Response): string {
   return token;
 }
 
-function broadcastPollUpdate(pollId: string, actorName?: string): void {
+async function broadcastPollUpdate(pollId: string, actorName?: string): Promise<void> {
   const clients = sseClients.get(pollId);
   if (!clients || clients.size === 0) return;
 
-  const publicPoll = getPoll(pollId);
-  if (!publicPoll) return;
+  try {
+    const publicPoll = await getPoll(pollId);
+    if (!publicPoll) return;
 
-  const payload = JSON.stringify({
-    totalVoters: publicPoll.totalVoters,
-    totalVotes: publicPoll.totalVotes,
-    voters: publicPoll.voters,
-    options: publicPoll.options,
-    questions: publicPoll.questions,
-    lastActorName: actorName ?? '',
-  });
+    const payload = JSON.stringify({
+      totalVoters: publicPoll.totalVoters,
+      totalVotes: publicPoll.totalVotes,
+      voters: publicPoll.voters,
+      options: publicPoll.options,
+      questions: publicPoll.questions,
+      lastActorName: actorName ?? '',
+    });
 
-  for (const res of clients) {
-    res.write(`event: results\ndata: ${payload}\n\n`);
+    for (const res of clients) {
+      res.write(`event: results\ndata: ${payload}\n\n`);
+    }
+  } catch (err) {
+    console.error('Failed to broadcast poll update:', err);
   }
 }
 
-app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({ status: 'ok' });
+app.get('/api/health', async (_req: Request, res: Response) => {
+  try {
+    await checkDbHealth();
+    res.json({ status: 'ok' });
+  } catch (err) {
+    console.error('Health check failed:', err);
+    res.status(503).json({ status: 'error' });
+  }
 });
 
-app.get('/api/polls', (_req: Request, res: Response) => {
+app.get('/api/polls', async (_req: Request, res: Response) => {
   try {
-    const polls = listRecentPolls(12);
+    const polls = await listRecentPolls(12);
     res.json({ polls });
   } catch (err) {
     console.error('Failed to list polls:', err);
@@ -167,7 +180,7 @@ function parseAndValidateOptions(
   return { options: cleanedOptions };
 }
 
-app.post('/api/polls', (req: Request, res: Response) => {
+app.post('/api/polls', async (req: Request, res: Response) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const rawTitle = typeof body.question === 'string' ? body.question.trim() : '';
@@ -225,7 +238,7 @@ app.post('/api/polls', (req: Request, res: Response) => {
       });
     }
 
-    const poll = createPoll({
+    const poll = await createPoll({
       question: rawTitle || cleanedQuestions[0].question,
       description: rawDescription,
       questions: cleanedQuestions,
@@ -238,13 +251,13 @@ app.post('/api/polls', (req: Request, res: Response) => {
   }
 });
 
-app.get('/api/polls/:id', (req: Request<{ id: string }>, res: Response) => {
+app.get('/api/polls/:id', async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const voterToken = getVoterCookie(req);
     const ipHash = hashIp(getClientIp(req), id);
 
-    const poll = getPoll(id, {
+    const poll = await getPoll(id, {
       voterToken,
       ipHash,
       enforceIp: ENFORCE_IP_DEDUP,
@@ -262,7 +275,7 @@ app.get('/api/polls/:id', (req: Request<{ id: string }>, res: Response) => {
   }
 });
 
-app.post('/api/polls/:id/vote', (req: Request<{ id: string }>, res: Response) => {
+app.post('/api/polls/:id/vote', async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -270,7 +283,7 @@ app.post('/api/polls/:id/vote', (req: Request<{ id: string }>, res: Response) =>
     const voterToken = getOrCreateVoterToken(req, res);
     const ipHash = hashIp(getClientIp(req), id);
 
-    const result = recordVote({
+    const result = await recordVote({
       pollId: id,
       optionIds,
       voterToken,
@@ -296,7 +309,7 @@ app.post('/api/polls/:id/vote', (req: Request<{ id: string }>, res: Response) =>
       });
     }
 
-    broadcastPollUpdate(id, result.actorName);
+    void broadcastPollUpdate(id, result.actorName);
     res.json({ poll: result.poll });
   } catch (err) {
     console.error('Failed to submit vote:', err);
@@ -304,7 +317,7 @@ app.post('/api/polls/:id/vote', (req: Request<{ id: string }>, res: Response) =>
   }
 });
 
-app.put('/api/polls/:id/vote', (req: Request<{ id: string }>, res: Response) => {
+app.put('/api/polls/:id/vote', async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -312,7 +325,7 @@ app.put('/api/polls/:id/vote', (req: Request<{ id: string }>, res: Response) => 
     const voterToken = getVoterCookie(req);
     const ipHash = hashIp(getClientIp(req), id);
 
-    const result = updateVote({
+    const result = await updateVote({
       pollId: id,
       optionIds,
       voterToken,
@@ -330,7 +343,7 @@ app.put('/api/polls/:id/vote', (req: Request<{ id: string }>, res: Response) => 
       return res.status(404).json({ error: result.message });
     }
 
-    broadcastPollUpdate(id, result.actorName);
+    void broadcastPollUpdate(id, result.actorName);
     res.json({ poll: result.poll });
   } catch (err) {
     console.error('Failed to update vote:', err);
@@ -338,41 +351,48 @@ app.put('/api/polls/:id/vote', (req: Request<{ id: string }>, res: Response) => 
   }
 });
 
-app.get('/api/polls/:id/stream', (req: Request<{ id: string }>, res: Response) => {
-  const { id } = req.params;
-  const poll = getPoll(id);
-  if (!poll) {
-    return res.status(404).json({ error: 'Poll not found.' });
-  }
-
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Connection', 'keep-alive');
-  res.flushHeaders?.();
-
-  res.write(': connected\n\n');
-
-  let clients = sseClients.get(id);
-  if (!clients) {
-    clients = new Set<Response>();
-    sseClients.set(id, clients);
-  }
-  clients.add(res);
-
-  const heartbeat = setInterval(() => {
-    res.write(': ping\n\n');
-  }, 25000);
-
-  req.on('close', () => {
-    clearInterval(heartbeat);
-    const set = sseClients.get(id);
-    if (set) {
-      set.delete(res);
-      if (set.size === 0) {
-        sseClients.delete(id);
-      }
+app.get('/api/polls/:id/stream', async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const { id } = req.params;
+    const poll = await getPoll(id);
+    if (!poll) {
+      return res.status(404).json({ error: 'Poll not found.' });
     }
-  });
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    res.write(': connected\n\n');
+
+    let clients = sseClients.get(id);
+    if (!clients) {
+      clients = new Set<Response>();
+      sseClients.set(id, clients);
+    }
+    clients.add(res);
+
+    const heartbeat = setInterval(() => {
+      res.write(': ping\n\n');
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      const set = sseClients.get(id);
+      if (set) {
+        set.delete(res);
+        if (set.size === 0) {
+          sseClients.delete(id);
+        }
+      }
+    });
+  } catch (err) {
+    console.error('Failed to open poll stream:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Failed to open live stream.' });
+    }
+  }
 });
 
 // Serve built frontend in production (or whenever dist exists)
@@ -398,15 +418,15 @@ function getLanAddresses(): string[] {
   return addresses;
 }
 
-function runRetentionCleanup(): void {
+async function runRetentionCleanup(): Promise<void> {
   try {
-    const deleted = deleteExpiredPolls(RETENTION_DAYS);
+    const deleted = await deleteExpiredPolls(RETENTION_DAYS);
     if (deleted > 0) {
       console.log(`Retention cleanup: deleted ${deleted} expired poll(s)`);
     }
     // Close live streams of polls that no longer exist
     for (const [pollId, clients] of [...sseClients]) {
-      if (getPoll(pollId)) continue;
+      if (await getPoll(pollId)) continue;
       for (const client of clients) client.end();
       sseClients.delete(pollId);
     }
@@ -415,10 +435,13 @@ function runRetentionCleanup(): void {
   }
 }
 
-runRetentionCleanup();
-setInterval(runRetentionCleanup, RETENTION_SWEEP_MS).unref();
+await initDb();
+await runRetentionCleanup();
+setInterval(() => {
+  void runRetentionCleanup();
+}, RETENTION_SWEEP_MS).unref();
 
-app.listen(PORT, HOST, () => {
+const server = app.listen(PORT, HOST, () => {
   console.log(`Poll Walker server listening on:`);
   console.log(`  Local:   http://localhost:${PORT}`);
   if (HOST === '0.0.0.0' || HOST === '::') {
@@ -426,4 +449,20 @@ app.listen(PORT, HOST, () => {
       console.log(`  Network: http://${ip}:${PORT}`);
     }
   }
+});
+
+let shuttingDown = false;
+async function shutdown(): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  server.close();
+  await closeDb();
+  process.exit(0);
+}
+
+process.on('SIGINT', () => {
+  void shutdown();
+});
+process.on('SIGTERM', () => {
+  void shutdown();
 });

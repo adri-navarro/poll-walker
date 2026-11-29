@@ -1,37 +1,37 @@
-FROM node:24-alpine AS builder
+FROM oven/bun:1-alpine AS builder
 
 WORKDIR /app
 
-COPY package.json package-lock.json ./
-RUN npm ci
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
 
 COPY index.html vite.config.ts tsconfig.json tsconfig.app.json tsconfig.server.json tsconfig.node.json ./
+COPY public ./public
 COPY src ./src
 COPY server ./server
-RUN npm run build
+RUN bun run build
 
-FROM node:24-alpine
+FROM oven/bun:1-alpine
 
 WORKDIR /app
 
 ENV NODE_ENV=production \
     PORT=3001 \
-    HOST=0.0.0.0 \
-    DB_PATH=/app/data/polls.db
+    HOST=0.0.0.0
 
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --production
 
 COPY server ./server
 COPY --from=builder /app/dist ./dist
 
-RUN mkdir -p /app/data && chown -R node:node /app
+RUN chown -R bun:bun /app
 
-USER node
+USER bun
 
 EXPOSE 3001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -qO- http://127.0.0.1:${PORT}/api/health || exit 1
 
-CMD ["node", "server/index.ts"]
+CMD ["bun", "server/index.ts"]

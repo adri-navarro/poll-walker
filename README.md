@@ -1,6 +1,6 @@
 # Poll Walker
 
-A fast, lightweight, self-hostable web app for creating and sharing live polls. Built with React, Express, Server-Sent Events (SSE), and Node's built-in SQLite driver — no external database or account setup required.
+A fast, lightweight, self-hostable web app for creating and sharing live polls. Built with React, Express, Server-Sent Events (SSE), and PostgreSQL via Bun's native SQL client — no account setup required.
 
 ## Features
 
@@ -32,48 +32,53 @@ A fast, lightweight, self-hostable web app for creating and sharing live polls. 
 ## Tech Stack
 
 - **Frontend:** React 19, Vite 6
-- **Backend:** Node.js (v24+), Express 5, `cookie-parser`, Server-Sent Events (SSE)
-- **Database:** SQLite via Node's built-in `node:sqlite` (`DatabaseSync` with WAL mode)
-- **Deployment:** Multi-stage Docker build + Nginx reverse proxy
+- **Backend:** Bun, Express 5, `cookie-parser`, Server-Sent Events (SSE)
+- **Database:** PostgreSQL via Bun's built-in `SQL` client (`import { SQL } from 'bun'`)
+- **Deployment:** Multi-stage Docker build + PostgreSQL + Nginx reverse proxy
 
 ## Getting Started
 
 ### Prerequisites
 
-- **Local:** [Node.js](https://nodejs.org/) **24+** (or Node.js 22.5+ with `node:sqlite` support) and `npm`
+- **Local:** [Bun](https://bun.sh/) **1.x** and a running [PostgreSQL](https://www.postgresql.org/) database (e.g. via Docker)
 - **Docker:** [Docker](https://www.docker.com/) and Docker Compose
 
 ### Option 1: Local Development
 
-1. Install dependencies:
+1. Configure `DATABASE_URL` (for example in `.env` copied from `.env.example`, or in your shell):
    ```bash
-   npm install
+   cp .env.example .env
    ```
 
-2. Start both the Express API server and Vite dev server concurrently:
+2. Install dependencies:
    ```bash
-   npm run dev
+   bun install
+   ```
+
+3. Start both the Express API server and Vite dev server concurrently:
+   ```bash
+   bun run dev
    ```
    - **Frontend (Vite):** `http://localhost:5173` (proxies `/api` requests to the backend)
    - **Backend (Express):** `http://localhost:3001`
 
-   You can also run them separately with `npm run dev:server` and `npm run dev:client`.
+   You can also run them separately with `bun run dev:server` and `bun run dev:client`.
 
 ### Option 2: Local Production Build
 
 Build the React frontend and serve everything from the Express server:
 
 ```bash
-npm install
-npm run build
-npm start
+bun install
+bun run build
+bun start
 ```
 
 The app will be available at `http://localhost:3001` (and on your LAN IP when `HOST=0.0.0.0`).
 
 ### Option 3: Docker Compose (Recommended for Self-Hosting)
 
-The included `docker-compose.yml` runs Poll Walker behind an Nginx reverse proxy (pre-configured for SSE streaming and gzip) with a persistent Docker volume for the SQLite database.
+The included `docker-compose.yml` runs Poll Walker with a PostgreSQL 17 database (persisted in a Docker volume) behind an Nginx reverse proxy (pre-configured for SSE streaming and gzip).
 
 1. (Optional) Create a `.env` file from the example to customize ports or IP deduplication:
    ```bash
@@ -100,9 +105,12 @@ Configure the server using environment variables (or `.env` when using Docker Co
 | --- | --- | --- |
 | `PORT` | `3001` | Port the Express server listens on. |
 | `HOST` | `0.0.0.0` | Network interface to bind to. |
-| `DB_PATH` | `./data/polls.db` | Path to the SQLite database file (`/app/data/polls.db` in Docker). |
+| `DATABASE_URL` | *(required / PG env vars)* | PostgreSQL connection string (e.g. `postgres://pollwalker:pollwalker@localhost:5432/pollwalker`). Automatically wired in Docker Compose. |
+| `POSTGRES_DB` | `pollwalker` | *(Docker Compose)* PostgreSQL database name. |
+| `POSTGRES_USER` | `pollwalker` | *(Docker Compose)* PostgreSQL username. |
+| `POSTGRES_PASSWORD` | `pollwalker` | *(Docker Compose)* PostgreSQL password. |
 | `ENFORCE_IP_DEDUP` | `true` | Deduplicate votes by hashed client IP in addition to cookies. Set to `false` for shared office/event Wi-Fi. |
-| `IP_HASH_SECRET` | *(auto-generated)* | Secret key for HMAC-hashing client IPs. If unset or empty, a random secret is generated once and saved as `ip_hash_secret` next to the database file. |
+| `IP_HASH_SECRET` | *(auto-generated)* | Secret key for HMAC-hashing client IPs. If unset or empty, a random secret is generated once and persisted in PostgreSQL (`app_settings`). |
 | `RETENTION_DAYS` | `365` | Polls with no activity (creation or votes) for this many days are deleted, along with their options and votes. Invalid or non-positive values fall back to `365`. |
 | `HTTP_PORT` | `80` | *(Docker Compose)* Host port exposed by Nginx. |
 
@@ -142,8 +150,8 @@ The site ships Spanish/English legal pages (Aviso legal, Política de privacidad
 ```text
 poll-walker/
 ├── server/
-│   ├── index.js          # Express API, SSE broadcaster, and static file server
-│   └── db.js             # SQLite schema, migrations, and query helpers
+│   ├── index.ts          # Express API, SSE broadcaster, and static file server
+│   └── db.ts             # PostgreSQL schema and query helpers (Bun.SQL)
 ├── src/
 │   ├── App.jsx           # Routing, theme toggle, and layout shell
 │   ├── api.js            # Frontend API & EventSource helpers

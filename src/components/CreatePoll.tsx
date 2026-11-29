@@ -358,6 +358,7 @@ export default function CreatePoll({ onCreated }: CreatePollProps) {
           <button
             type="button"
             className={`segmented-btn ${!draft.allowMultiple ? 'active' : ''}`}
+            aria-pressed={!draft.allowMultiple}
             onClick={() => updateQuestion(qIdx, (q) => ({ ...q, allowMultiple: false }))}
           >
             {t('create.singleChoice')}
@@ -365,6 +366,7 @@ export default function CreatePoll({ onCreated }: CreatePollProps) {
           <button
             type="button"
             className={`segmented-btn ${draft.allowMultiple ? 'active' : ''}`}
+            aria-pressed={draft.allowMultiple}
             onClick={() => updateQuestion(qIdx, (q) => ({ ...q, allowMultiple: true }))}
           >
             {t('create.multipleChoice')}

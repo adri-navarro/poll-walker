@@ -13,6 +13,7 @@ import {
   recordVote,
   updateVote,
   type PollOptionInput,
+  type PollQuestionInput,
 } from './db.ts';
 
 const app = express();
@@ -61,7 +62,7 @@ function getOrCreateVoterToken(req: Request, res: Response): string {
   return token;
 }
 
-function broadcastPollUpdate(pollId: string): void {
+function broadcastPollUpdate(pollId: string, actorName?: string): void {
   const clients = sseClients.get(pollId);
   if (!clients || clients.size === 0) return;
 
@@ -73,6 +74,8 @@ function broadcastPollUpdate(pollId: string): void {
     totalVotes: publicPoll.totalVotes,
     voters: publicPoll.voters,
     options: publicPoll.options,
+    questions: publicPoll.questions,
+    lastActorName: actorName ?? '',
   });
 
   for (const res of clients) {
@@ -121,65 +124,111 @@ function normalizeOptionUrl(rawUrl: unknown): NormalizeUrlResult {
   }
 }
 
+function parseAndValidateOptions(
+  rawOptions: unknown[]
+): { options: PollOptionInput[]; error?: undefined } | { options?: undefined; error: string } {
+  const cleanedOptions: PollOptionInput[] = [];
+  for (const opt of rawOptions) {
+    const optObj =
+      typeof opt === 'object' && opt !== null ? (opt as Record<string, unknown>) : null;
+    const label =
+      typeof opt === 'string'
+        ? opt.trim()
+        : typeof optObj?.label === 'string'
+          ? optObj.label.trim()
+          : '';
+    if (!label) continue;
+
+    if (label.length > 160) {
+      return { error: 'Each option must be 160 characters or fewer.' };
+    }
+
+    const details = typeof optObj?.details === 'string' ? optObj.details.trim() : '';
+    if (details.length > 240) {
+      return { error: 'Option details must be 240 characters or fewer.' };
+    }
+
+    const rawUrl = typeof optObj?.url === 'string' ? optObj.url : '';
+    const normalized = normalizeOptionUrl(rawUrl);
+    if (normalized.error) {
+      return { error: normalized.error };
+    }
+
+    cleanedOptions.push({ label, details, url: normalized.url });
+  }
+
+  if (cleanedOptions.length < 2) {
+    return { error: 'Please provide at least 2 poll options.' };
+  }
+  if (cleanedOptions.length > 12) {
+    return { error: 'A poll can have at most 12 options.' };
+  }
+
+  return { options: cleanedOptions };
+}
+
 app.post('/api/polls', (req: Request, res: Response) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const rawQuestion = typeof body.question === 'string' ? body.question.trim() : '';
+    const rawTitle = typeof body.question === 'string' ? body.question.trim() : '';
     const rawDescription = typeof body.description === 'string' ? body.description.trim() : '';
-    const allowMultiple = Boolean(body.allowMultiple);
-    const rawOptions: unknown[] = Array.isArray(body.options) ? body.options : [];
 
-    if (!rawQuestion) {
-      return res.status(400).json({ error: 'Please enter a poll question.' });
-    }
-    if (rawQuestion.length > 280) {
+    if (rawTitle.length > 280) {
       return res.status(400).json({ error: 'Question must be 280 characters or fewer.' });
     }
     if (rawDescription.length > 500) {
       return res.status(400).json({ error: 'Description must be 500 characters or fewer.' });
     }
 
-    const cleanedOptions: PollOptionInput[] = [];
-    for (const opt of rawOptions) {
-      const optObj = typeof opt === 'object' && opt !== null ? (opt as Record<string, unknown>) : null;
-      const label =
-        typeof opt === 'string'
-          ? opt.trim()
-          : typeof optObj?.label === 'string'
-            ? optObj.label.trim()
-            : '';
-      if (!label) continue;
+    const rawQuestions = Array.isArray(body.questions) ? body.questions : null;
+    const cleanedQuestions: PollQuestionInput[] = [];
 
-      if (label.length > 160) {
-        return res.status(400).json({ error: 'Each option must be 160 characters or fewer.' });
+    if (rawQuestions && rawQuestions.length > 0) {
+      if (rawQuestions.length > 10) {
+        return res.status(400).json({ error: 'A poll can have at most 10 questions.' });
       }
-
-      const details = typeof optObj?.details === 'string' ? optObj.details.trim() : '';
-      if (details.length > 240) {
-        return res.status(400).json({ error: 'Option details must be 240 characters or fewer.' });
+      for (const item of rawQuestions) {
+        const qObj =
+          typeof item === 'object' && item !== null ? (item as Record<string, unknown>) : null;
+        const qText = typeof qObj?.question === 'string' ? qObj.question.trim() : '';
+        if (!qText) {
+          return res.status(400).json({ error: 'Please enter a poll question.' });
+        }
+        if (qText.length > 280) {
+          return res.status(400).json({ error: 'Question must be 280 characters or fewer.' });
+        }
+        const rawOpts = Array.isArray(qObj?.options) ? qObj.options : [];
+        const parsed = parseAndValidateOptions(rawOpts);
+        if (parsed.error !== undefined) {
+          return res.status(400).json({ error: parsed.error });
+        }
+        cleanedQuestions.push({
+          question: qText,
+          allowMultiple: Boolean(qObj?.allowMultiple),
+          required: cleanedQuestions.length === 0 ? true : Boolean(qObj?.required),
+          options: parsed.options,
+        });
       }
-
-      const rawUrl = typeof optObj?.url === 'string' ? optObj.url : '';
-      const normalized = normalizeOptionUrl(rawUrl);
-      if (normalized.error) {
-        return res.status(400).json({ error: normalized.error });
+    } else {
+      if (!rawTitle) {
+        return res.status(400).json({ error: 'Please enter a poll question.' });
       }
-
-      cleanedOptions.push({ label, details, url: normalized.url });
-    }
-
-    if (cleanedOptions.length < 2) {
-      return res.status(400).json({ error: 'Please provide at least 2 poll options.' });
-    }
-    if (cleanedOptions.length > 12) {
-      return res.status(400).json({ error: 'A poll can have at most 12 options.' });
+      const rawOptions: unknown[] = Array.isArray(body.options) ? body.options : [];
+      const parsed = parseAndValidateOptions(rawOptions);
+      if (parsed.error !== undefined) {
+        return res.status(400).json({ error: parsed.error });
+      }
+      cleanedQuestions.push({
+        question: rawTitle,
+        allowMultiple: Boolean(body.allowMultiple),
+        options: parsed.options,
+      });
     }
 
     const poll = createPoll({
-      question: rawQuestion,
+      question: rawTitle || cleanedQuestions[0].question,
       description: rawDescription,
-      options: cleanedOptions,
-      allowMultiple,
+      questions: cleanedQuestions,
     });
 
     res.status(201).json({ poll });
@@ -246,7 +295,7 @@ app.post('/api/polls/:id/vote', (req: Request<{ id: string }>, res: Response) =>
       });
     }
 
-    broadcastPollUpdate(id);
+    broadcastPollUpdate(id, result.actorName);
     res.json({ poll: result.poll });
   } catch (err) {
     console.error('Failed to submit vote:', err);
@@ -280,7 +329,7 @@ app.put('/api/polls/:id/vote', (req: Request<{ id: string }>, res: Response) => 
       return res.status(404).json({ error: result.message });
     }
 
-    broadcastPollUpdate(id);
+    broadcastPollUpdate(id, result.actorName);
     res.json({ poll: result.poll });
   } catch (err) {
     console.error('Failed to update vote:', err);

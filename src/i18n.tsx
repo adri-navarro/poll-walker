@@ -21,12 +21,21 @@ type TranslationDict = {
     languageLabel: string;
   };
   hero: {
+    eyebrow: string;
     title: string;
     subtitle: string;
   };
   create: {
+    pollTitleLabel: string;
+    pollTitlePlaceholder: string;
     questionLabel: string;
+    questionShortLabel: string;
+    questionNumberedLabel: string;
     questionPlaceholder: string;
+    requiredQuestion: string;
+    addQuestion: string;
+    removeQuestion: string;
+    removeQuestionAria: string;
     descriptionLabel: string;
     optional: string;
     descriptionPlaceholder: string;
@@ -47,7 +56,9 @@ type TranslationDict = {
     submitting: string;
     submit: string;
     errorQuestionRequired: string;
+    errorQuestionNumberRequired: string;
     errorMinOptions: string;
+    errorMinOptionsNumber: string;
     errorCreateFailed: string;
   };
   poll: {
@@ -63,6 +74,11 @@ type TranslationDict = {
     errorSubmitVote: string;
     multipleChoice: string;
     singleChoice: string;
+    questionsCount: string;
+    answeredProgress: string;
+    required: string;
+    optional: string;
+    noAnswer: string;
     voterSingular: string;
     voterPlural: string;
     voteSingular: string;
@@ -77,6 +93,8 @@ type TranslationDict = {
     submitVote: string;
     yourVote: string;
     leading: string;
+    summaryTitle: string;
+    tied: string;
     backToVote: string;
     editVote: string;
     createOwnPoll: string;
@@ -85,6 +103,10 @@ type TranslationDict = {
     copyLink: string;
     share: string;
     shareText: string;
+    showQr: string;
+    hideQr: string;
+    qrHint: string;
+    shortcutHint: string;
     nameLabel: string;
     namePlaceholder: string;
     nameHelp: string;
@@ -127,12 +149,21 @@ const TRANSLATIONS: Record<Lang, TranslationDict> = {
       languageLabel: 'Language',
     },
     hero: {
+      eyebrow: 'Live results · No account needed',
       title: 'Create a poll in seconds',
       subtitle: 'Share a link with anyone and watch votes roll in live.',
     },
     create: {
+      pollTitleLabel: 'Poll Title',
+      pollTitlePlaceholder: 'e.g., Team Friday Plans (defaults to Question 1)',
       questionLabel: 'Poll Question',
+      questionShortLabel: 'Question',
+      questionNumberedLabel: 'Question {n}',
       questionPlaceholder: 'e.g., Where should we go for team lunch on Friday?',
+      requiredQuestion: 'Required',
+      addQuestion: '+ Add Question',
+      removeQuestion: 'Remove question',
+      removeQuestionAria: 'Remove question {n}',
       descriptionLabel: 'Description',
       optional: 'Optional',
       descriptionPlaceholder: 'Add extra context or instructions for voters...',
@@ -153,7 +184,9 @@ const TRANSLATIONS: Record<Lang, TranslationDict> = {
       submitting: 'Creating Poll...',
       submit: 'Create & Get Share Link',
       errorQuestionRequired: 'Please enter a question for your poll.',
+      errorQuestionNumberRequired: 'Please enter text for Question {n}.',
       errorMinOptions: 'Please fill in at least 2 options.',
+      errorMinOptionsNumber: 'Please fill in at least 2 options for Question {n}.',
       errorCreateFailed: 'Could not create poll.',
     },
     poll: {
@@ -170,6 +203,11 @@ const TRANSLATIONS: Record<Lang, TranslationDict> = {
       errorSubmitVote: 'Failed to submit vote.',
       multipleChoice: 'Multiple choice',
       singleChoice: 'Single choice',
+      questionsCount: '{n} questions',
+      answeredProgress: '{answered}/{total} answered',
+      required: 'Required',
+      optional: 'Optional',
+      noAnswer: "Don't know / No answer",
       voterSingular: 'voter',
       voterPlural: 'voters',
       voteSingular: 'vote',
@@ -184,6 +222,8 @@ const TRANSLATIONS: Record<Lang, TranslationDict> = {
       submitVote: 'Submit Vote',
       yourVote: 'Your vote',
       leading: 'Leading',
+      summaryTitle: 'Most voted summary',
+      tied: 'Tie',
       backToVote: '← Back to Vote',
       editVote: 'Edit Vote',
       createOwnPoll: '+ Create Your Own Poll',
@@ -192,6 +232,10 @@ const TRANSLATIONS: Record<Lang, TranslationDict> = {
       copyLink: 'Copy Link',
       share: 'Share',
       shareText: 'Vote on this poll: {question}',
+      showQr: 'QR Code',
+      hideQr: 'Hide QR',
+      qrHint: 'Scan to open and vote on your phone',
+      shortcutHint: 'Press 1–{n} to pick',
       nameLabel: 'Your name',
       namePlaceholder: 'Name or nickname',
       nameHelp: 'Your name will be shown publicly next to your vote. You can use a nickname.',
@@ -236,6 +280,11 @@ const TRANSLATIONS: Record<Lang, TranslationDict> = {
       'Option details must be 240 characters or fewer.': 'Option details must be 240 characters or fewer.',
       'Please provide at least 2 poll options.': 'Please provide at least 2 poll options.',
       'A poll can have at most 12 options.': 'A poll can have at most 12 options.',
+      'A poll can have at most 10 questions.': 'A poll can have at most 10 questions.',
+      'Please answer every question.': 'Please answer every question.',
+      'Please answer all required questions.': 'Please answer all required questions.',
+      'Each single-choice question only allows selecting one option.':
+        'Each single-choice question only allows selecting one option.',
       'Failed to create poll.': 'Failed to create poll.',
       'Poll not found.': 'Poll not found.',
       'Failed to load poll.': 'Failed to load poll.',
@@ -262,12 +311,21 @@ const TRANSLATIONS: Record<Lang, TranslationDict> = {
       languageLabel: 'Idioma',
     },
     hero: {
+      eyebrow: 'Resultados en vivo · Sin registro',
       title: 'Crea una encuesta en segundos',
       subtitle: 'Comparte un enlace con quien quieras y mira los votos en tiempo real.',
     },
     create: {
+      pollTitleLabel: 'Título de la encuesta',
+      pollTitlePlaceholder: 'ej., Planes del equipo para el viernes (por defecto, la Pregunta 1)',
       questionLabel: 'Pregunta de la encuesta',
+      questionShortLabel: 'Pregunta',
+      questionNumberedLabel: 'Pregunta {n}',
       questionPlaceholder: 'ej., ¿Dónde deberíamos ir a comer el viernes?',
+      requiredQuestion: 'Obligatoria',
+      addQuestion: '+ Añadir pregunta',
+      removeQuestion: 'Eliminar pregunta',
+      removeQuestionAria: 'Eliminar pregunta {n}',
       descriptionLabel: 'Descripción',
       optional: 'Opcional',
       descriptionPlaceholder: 'Añade contexto adicional o instrucciones para los votantes...',
@@ -288,7 +346,9 @@ const TRANSLATIONS: Record<Lang, TranslationDict> = {
       submitting: 'Creando encuesta...',
       submit: 'Crear y obtener enlace',
       errorQuestionRequired: 'Por favor, escribe una pregunta para tu encuesta.',
+      errorQuestionNumberRequired: 'Por favor, escribe el texto de la Pregunta {n}.',
       errorMinOptions: 'Por favor, completa al menos 2 opciones.',
+      errorMinOptionsNumber: 'Por favor, completa al menos 2 opciones en la Pregunta {n}.',
       errorCreateFailed: 'No se pudo crear la encuesta.',
     },
     poll: {
@@ -305,6 +365,11 @@ const TRANSLATIONS: Record<Lang, TranslationDict> = {
       errorSubmitVote: 'No se pudo enviar tu voto.',
       multipleChoice: 'Opción múltiple',
       singleChoice: 'Opción única',
+      questionsCount: '{n} preguntas',
+      answeredProgress: '{answered}/{total} respondidas',
+      required: 'Obligatoria',
+      optional: 'Opcional',
+      noAnswer: 'No sabe / No responde',
       voterSingular: 'votante',
       voterPlural: 'votantes',
       voteSingular: 'voto',
@@ -319,6 +384,8 @@ const TRANSLATIONS: Record<Lang, TranslationDict> = {
       submitVote: 'Enviar voto',
       yourVote: 'Tu voto',
       leading: 'Líder',
+      summaryTitle: 'Resumen de lo más votado',
+      tied: 'Empate',
       backToVote: '← Volver a votar',
       editVote: 'Editar voto',
       createOwnPoll: '+ Crea tu propia encuesta',
@@ -327,6 +394,10 @@ const TRANSLATIONS: Record<Lang, TranslationDict> = {
       copyLink: 'Copiar enlace',
       share: 'Compartir',
       shareText: 'Vota en esta encuesta: {question}',
+      showQr: 'Código QR',
+      hideQr: 'Ocultar QR',
+      qrHint: 'Escanea para abrir y votar desde el móvil',
+      shortcutHint: 'Pulsa 1–{n} para elegir',
       nameLabel: 'Tu nombre',
       namePlaceholder: 'Nombre o apodo',
       nameHelp:
@@ -378,6 +449,12 @@ const TRANSLATIONS: Record<Lang, TranslationDict> = {
         'Los detalles de la opción deben tener 240 caracteres o menos.',
       'Please provide at least 2 poll options.': 'Por favor, añade al menos 2 opciones.',
       'A poll can have at most 12 options.': 'Una encuesta puede tener como máximo 12 opciones.',
+      'A poll can have at most 10 questions.': 'Una encuesta puede tener como máximo 10 preguntas.',
+      'Please answer every question.': 'Por favor, responde a todas las preguntas.',
+      'Please answer all required questions.':
+        'Por favor, responde a todas las preguntas obligatorias.',
+      'Each single-choice question only allows selecting one option.':
+        'Cada pregunta de opción única solo permite seleccionar una opción.',
       'Failed to create poll.': 'No se pudo crear la encuesta.',
       'Poll not found.': 'Encuesta no encontrada.',
       'Failed to load poll.': 'No se pudo cargar la encuesta.',

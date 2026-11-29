@@ -120,9 +120,19 @@ export default function App() {
         <div className="topbar-inner">
           <button type="button" className="brand" onClick={navigateHome}>
             <span className="brand-icon" aria-hidden="true">
-              📊
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <rect x="3" y="13" width="4.2" height="8" rx="1.6" fill="currentColor" opacity="0.68" />
+                <rect x="9.9" y="4" width="4.2" height="17" rx="1.6" fill="currentColor" />
+                <rect x="16.8" y="9" width="4.2" height="12" rx="1.6" fill="currentColor" opacity="0.86" />
+              </svg>
             </span>
-            <span>Poll Walker</span>
+            <span className="brand-name">Poll Walker</span>
           </button>
 
           <div className="topbar-actions">
@@ -222,6 +232,10 @@ export default function App() {
         ) : (
           <>
             <div className="hero">
+              <div className="hero-eyebrow">
+                <span className="live-dot" aria-hidden="true" />
+                <span>{t('hero.eyebrow')}</span>
+              </div>
               <h1>{t('hero.title')}</h1>
               <p>{t('hero.subtitle')}</p>
             </div>

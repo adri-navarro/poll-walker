@@ -1,10 +1,22 @@
 export interface PollOption {
   id: number;
+  questionId: number;
   label: string;
   details: string;
   url: string;
   votes: number;
   percentage: number;
+}
+
+export interface PollQuestion {
+  id: number;
+  question: string;
+  allowMultiple: boolean;
+  required: boolean;
+  totalVotes: number;
+  unansweredVotes: number;
+  unansweredPercentage: number;
+  options: PollOption[];
 }
 
 export interface PollVoter {
@@ -26,6 +38,7 @@ export interface Poll {
   votedOptionIds: number[];
   voters: PollVoter[];
   options: PollOption[];
+  questions: PollQuestion[];
 }
 
 export interface RecentPollSummary {
@@ -33,8 +46,10 @@ export interface RecentPollSummary {
   question: string;
   allowMultiple: boolean;
   createdAt: string;
+  questionCount: number;
   optionCount: number;
   totalVoters: number;
+  optionVotes?: number[];
 }
 
 export interface CreatePollOptionInput {
@@ -43,11 +58,19 @@ export interface CreatePollOptionInput {
   details?: string;
 }
 
-export interface CreatePollPayload {
+export interface CreatePollQuestionInput {
   question: string;
-  description: string;
-  options: CreatePollOptionInput[];
   allowMultiple: boolean;
+  required?: boolean;
+  options: CreatePollOptionInput[];
+}
+
+export interface CreatePollPayload {
+  question?: string;
+  description: string;
+  options?: CreatePollOptionInput[];
+  allowMultiple?: boolean;
+  questions?: CreatePollQuestionInput[];
 }
 
 export interface PollResultsUpdate {
@@ -55,6 +78,8 @@ export interface PollResultsUpdate {
   totalVotes: number;
   voters: PollVoter[];
   options: PollOption[];
+  questions: PollQuestion[];
+  lastActorName?: string;
 }
 
 export type LiveConnectionStatus = 'connecting' | 'connected' | 'reconnecting';

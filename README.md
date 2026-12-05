@@ -116,6 +116,7 @@ Configure the server using environment variables (or `.env` when using Docker Co
 | `RETENTION_DAYS` | `365` | Polls with no activity (creation or votes) for this many days are deleted, along with their options and votes. Invalid or non-positive values fall back to `365`. |
 | `PUBLIC_BASE_URL` | *(inferred from request)* | Public base URL used to build shareable poll links returned by the MCP server (e.g. `https://pollwalker.itsadri.dev`). |
 | `MCP_CREATE_RATE_LIMIT` | `20` | Max polls a single IP can create via `/mcp` per 15-minute window. |
+| `MCP_UPDATE_RATE_LIMIT` | `60` | Max poll edits a single IP can make via `/mcp` per 15-minute window. |
 | `HTTP_PORT` | `80` | *(Docker Compose)* Host port exposed by Nginx. |
 
 ## Privacy
@@ -144,7 +145,8 @@ Poll Walker exposes a **public, stateless Streamable HTTP MCP endpoint** at `/mc
 - **Endpoint:** `https://pollwalker.itsadri.dev/mcp` (or `http://localhost:3001/mcp` locally)
 - **Transport:** MCP Streamable HTTP (`POST /mcp`, CORS enabled)
 - **Tools:**
-  - `create_poll` — Create a single-question or multi-question poll (1–10 questions, 2–12 options each) with optional links (`url`), extra notes (`details`), single/multiple choice, and description. Returns the public shareable poll URL.
+  - `create_poll` — Create a single-question or multi-question poll (1–10 questions, 2–12 options each) with optional links (`url`), extra notes (`details`), single/multiple choice, and description. Returns the public shareable poll URL and an `editToken` (stored hashed in PostgreSQL) required to edit the poll later.
+  - `update_poll` — Edit an existing poll using its `editToken`. Update the title, description, or questions/options (passing existing question/option `id` values preserves existing votes; omitting `id` adds new ones; omitting an existing item removes it). Live viewers receive updates over SSE.
   - `get_poll` — Retrieve a poll and its live results by ID or URL.
   - `list_recent_polls` — List recently created public polls with their URLs and voter counts.
 
@@ -164,7 +166,7 @@ Poll Walker exposes a **public, stateless Streamable HTTP MCP endpoint** at `/mc
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `POST` | `/mcp` | Public Streamable HTTP MCP endpoint (`create_poll`, `get_poll`, `list_recent_polls`). |
+| `POST` | `/mcp` | Public Streamable HTTP MCP endpoint (`create_poll`, `update_poll`, `get_poll`, `list_recent_polls`). |
 | `GET` | `/api/health` | Health check (`{ "status": "ok" }`). |
 | `GET` | `/api/polls` | List the 12 most recent polls. |
 | `POST` | `/api/polls` | Create a new poll. |

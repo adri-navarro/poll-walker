@@ -46,6 +46,7 @@ services:
       RETENTION_DAYS: ${RETENTION_DAYS:-365}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       MCP_CREATE_RATE_LIMIT: ${MCP_CREATE_RATE_LIMIT:-20}
+      MCP_UPDATE_RATE_LIMIT: ${MCP_UPDATE_RATE_LIMIT:-60}
     logging:
       driver: json-file
       options:

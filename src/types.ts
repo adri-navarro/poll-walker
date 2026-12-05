@@ -74,6 +74,9 @@ export interface CreatePollPayload {
 }
 
 export interface PollResultsUpdate {
+  question?: string;
+  description?: string;
+  allowMultiple?: boolean;
   totalVoters: number;
   totalVotes: number;
   voters: PollVoter[];

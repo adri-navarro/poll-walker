@@ -188,6 +188,9 @@ export default function PollView({ pollId, justCreated, onCreateNew }: PollViewP
           }
           return {
             ...prev,
+            question: update.question ?? prev.question,
+            description: update.description ?? prev.description,
+            allowMultiple: update.allowMultiple ?? prev.allowMultiple,
             totalVoters: update.totalVoters,
             totalVotes: update.totalVotes,
             voters: withYouMarker(update.voters, youIndexRef.current),

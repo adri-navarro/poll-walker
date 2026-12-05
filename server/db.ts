@@ -79,7 +79,39 @@ export interface CreatePollParams {
   options?: Array<string | PollOptionInput>;
   allowMultiple?: boolean;
   questions?: PollQuestionInput[];
+  editTokenHash?: string;
 }
+
+export interface UpdatePollOptionInput {
+  id?: number;
+  label: string;
+  details?: string;
+  url?: string;
+}
+
+export interface UpdatePollQuestionInput {
+  id?: number;
+  question: string;
+  allowMultiple?: boolean;
+  required?: boolean;
+  options: Array<string | UpdatePollOptionInput>;
+}
+
+export interface UpdatePollParams {
+  pollId: string;
+  editToken: string;
+  question?: string;
+  description?: string;
+  allowMultiple?: boolean;
+  options?: Array<string | UpdatePollOptionInput>;
+  questions?: UpdatePollQuestionInput[];
+}
+
+export type UpdatePollResult =
+  | { status: 'not_found' }
+  | { status: 'unauthorized'; message: string }
+  | { status: 'invalid'; message: string }
+  | { status: 'ok'; poll: PollRecord };
 
 export interface VoteParams {
   pollId: string;
@@ -195,8 +227,14 @@ export async function initDb(): Promise<void> {
       question TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       allow_multiple BOOLEAN NOT NULL DEFAULT FALSE,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      edit_token_hash TEXT NOT NULL DEFAULT ''
     )
+  `;
+
+  await sql`
+    ALTER TABLE polls
+    ADD COLUMN IF NOT EXISTS edit_token_hash TEXT NOT NULL DEFAULT ''
   `;
 
   await sql`
@@ -319,6 +357,23 @@ function generatePollId(): string {
   return id;
 }
 
+export function generateEditToken(): string {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+export function hashEditToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function verifyEditToken(provided: string, storedHash: string): boolean {
+  const trimmed = provided.trim();
+  if (!trimmed || !storedHash) return false;
+  const computed = Buffer.from(hashEditToken(trimmed), 'hex');
+  const expected = Buffer.from(storedHash, 'hex');
+  if (computed.length !== expected.length) return false;
+  return crypto.timingSafeEqual(computed, expected);
+}
+
 // Secret key for IP hashing: env IP_HASH_SECRET if set, otherwise a random secret
 // generated once and persisted in PostgreSQL's app_settings table.
 async function loadIpHashSecret(): Promise<string> {
@@ -373,6 +428,7 @@ export async function createPoll({
   options = [],
   allowMultiple = false,
   questions,
+  editTokenHash = '',
 }: CreatePollParams): Promise<PollRecord | null> {
   const now = new Date().toISOString();
   let id = generatePollId();
@@ -393,8 +449,8 @@ export async function createPoll({
 
   await sql.begin(async (tx) => {
     await tx`
-      INSERT INTO polls (id, question, description, allow_multiple, created_at)
-      VALUES (${id}, ${pollTitle}, ${description}, ${pollAllowMultiple}, ${now})
+      INSERT INTO polls (id, question, description, allow_multiple, created_at, edit_token_hash)
+      VALUES (${id}, ${pollTitle}, ${description}, ${pollAllowMultiple}, ${now}, ${editTokenHash})
     `;
 
     for (let qIndex = 0; qIndex < questionList.length; qIndex += 1) {
@@ -421,6 +477,302 @@ export async function createPoll({
   });
 
   return getPoll(id);
+}
+
+interface PollForUpdateRow {
+  id: string;
+  question: string;
+  description: string;
+  allow_multiple: boolean;
+  edit_token_hash: string;
+}
+
+export async function updatePoll({
+  pollId,
+  editToken,
+  question,
+  description,
+  allowMultiple,
+  options,
+  questions,
+}: UpdatePollParams): Promise<UpdatePollResult> {
+  const outcome = await sql.begin(
+    async (
+      tx
+    ): Promise<
+      | { status: 'not_found' }
+      | { status: 'unauthorized'; message: string }
+      | { status: 'invalid'; message: string }
+      | { status: 'ok' }
+    > => {
+      const pollRows = (await tx`
+        SELECT id, question, description, allow_multiple, edit_token_hash
+        FROM polls
+        WHERE id = ${pollId}
+        FOR UPDATE
+      `) as PollForUpdateRow[];
+      const poll = pollRows[0];
+      if (!poll) {
+        return { status: 'not_found' };
+      }
+
+      if (!poll.edit_token_hash) {
+        return {
+          status: 'unauthorized',
+          message: 'This poll cannot be edited because no edit token was issued when it was created.',
+        };
+      }
+      if (!verifyEditToken(editToken, poll.edit_token_hash)) {
+        return { status: 'unauthorized', message: 'Invalid edit token.' };
+      }
+
+      const existingQuestionRows = (await tx`
+        SELECT id, poll_id, question, allow_multiple, required, position
+        FROM questions
+        WHERE poll_id = ${pollId}
+        ORDER BY position ASC, id ASC
+      `) as QuestionRow[];
+
+      const existingOptionRows = (await tx`
+        SELECT id, question_id
+        FROM options
+        WHERE poll_id = ${pollId}
+      `) as OptionQuestionRow[];
+
+      // Resolve single-question shorthand (`options`) into `questions`
+      let resolvedQuestions: UpdatePollQuestionInput[] | undefined = questions;
+      if (!resolvedQuestions && options !== undefined) {
+        if (existingQuestionRows.length > 1) {
+          return {
+            status: 'invalid',
+            message: 'This is a multi-question poll; pass `questions` instead of `options`.',
+          };
+        }
+        const onlyQuestion = existingQuestionRows[0];
+        resolvedQuestions = [
+          {
+            id: onlyQuestion ? Number(onlyQuestion.id) : undefined,
+            question:
+              question !== undefined && question.trim()
+                ? question.trim()
+                : onlyQuestion?.question ?? poll.question,
+            allowMultiple:
+              allowMultiple !== undefined
+                ? allowMultiple
+                : Boolean(onlyQuestion?.allow_multiple ?? poll.allow_multiple),
+            required: true,
+            options,
+          },
+        ];
+      }
+
+      if (resolvedQuestions) {
+        const existingQuestionIds = new Set(existingQuestionRows.map((r) => Number(r.id)));
+        const existingOptionToQuestion = new Map<number, number>();
+        const existingOptionsByQuestion = new Map<number, number[]>();
+        for (const row of existingOptionRows) {
+          const optId = Number(row.id);
+          const qId = Number(row.question_id);
+          existingOptionToQuestion.set(optId, qId);
+          const list = existingOptionsByQuestion.get(qId) ?? [];
+          list.push(optId);
+          existingOptionsByQuestion.set(qId, list);
+        }
+
+        const seenQuestionIds = new Set<number>();
+        const seenOptionIds = new Set<number>();
+
+        for (const q of resolvedQuestions) {
+          if (q.id !== undefined) {
+            if (!existingQuestionIds.has(q.id)) {
+              return { status: 'invalid', message: `Question ID ${q.id} does not belong to this poll.` };
+            }
+            if (seenQuestionIds.has(q.id)) {
+              return { status: 'invalid', message: `Duplicate question ID ${q.id}.` };
+            }
+            seenQuestionIds.add(q.id);
+          }
+
+          for (const opt of q.options) {
+            const optId = typeof opt === 'string' ? undefined : opt.id;
+            if (optId !== undefined) {
+              if (q.id === undefined) {
+                return {
+                  status: 'invalid',
+                  message: `Option ID ${optId} cannot be attached to a new question.`,
+                };
+              }
+              const ownerQId = existingOptionToQuestion.get(optId);
+              if (ownerQId !== q.id) {
+                return {
+                  status: 'invalid',
+                  message: `Option ID ${optId} does not belong to question ${q.id}.`,
+                };
+              }
+              if (seenOptionIds.has(optId)) {
+                return { status: 'invalid', message: `Duplicate option ID ${optId}.` };
+              }
+              seenOptionIds.add(optId);
+            }
+          }
+        }
+
+        // Delete removed questions (cascades to their options and votes)
+        const removedQuestionIds = [...existingQuestionIds].filter((id) => !seenQuestionIds.has(id));
+        if (removedQuestionIds.length > 0) {
+          await tx`
+            DELETE FROM questions
+            WHERE poll_id = ${pollId} AND id = ANY(${tx.array(removedQuestionIds, 'INT4')})
+          `;
+        }
+
+        for (let qIndex = 0; qIndex < resolvedQuestions.length; qIndex += 1) {
+          const q = resolvedQuestions[qIndex];
+          const isRequired = qIndex === 0 ? true : q.required !== false;
+
+          if (q.id !== undefined) {
+            await tx`
+              UPDATE questions
+              SET question = ${q.question},
+                  allow_multiple = ${Boolean(q.allowMultiple)},
+                  required = ${isRequired},
+                  position = ${qIndex}
+              WHERE id = ${q.id} AND poll_id = ${pollId}
+            `;
+
+            const keptOptIds = new Set<number>();
+            for (const opt of q.options) {
+              if (typeof opt !== 'string' && opt.id !== undefined) {
+                keptOptIds.add(opt.id);
+              }
+            }
+            const existingOptIds = existingOptionsByQuestion.get(q.id) ?? [];
+            const removedOptIds = existingOptIds.filter((id) => !keptOptIds.has(id));
+            if (removedOptIds.length > 0) {
+              await tx`
+                DELETE FROM options
+                WHERE poll_id = ${pollId}
+                  AND question_id = ${q.id}
+                  AND id = ANY(${tx.array(removedOptIds, 'INT4')})
+              `;
+            }
+
+            for (let optIndex = 0; optIndex < q.options.length; optIndex += 1) {
+              const opt = q.options[optIndex];
+              const optId = typeof opt === 'string' ? undefined : opt.id;
+              const label = typeof opt === 'string' ? opt : opt.label;
+              const details = typeof opt === 'string' ? '' : opt.details || '';
+              const url = typeof opt === 'string' ? '' : opt.url || '';
+
+              if (optId !== undefined) {
+                await tx`
+                  UPDATE options
+                  SET label = ${label},
+                      details = ${details},
+                      url = ${url},
+                      position = ${optIndex}
+                  WHERE id = ${optId} AND question_id = ${q.id} AND poll_id = ${pollId}
+                `;
+              } else {
+                await tx`
+                  INSERT INTO options (poll_id, question_id, label, details, url, position)
+                  VALUES (${pollId}, ${q.id}, ${label}, ${details}, ${url}, ${optIndex})
+                `;
+              }
+            }
+          } else {
+            const qRows = (await tx`
+              INSERT INTO questions (poll_id, question, allow_multiple, required, position)
+              VALUES (${pollId}, ${q.question}, ${Boolean(q.allowMultiple)}, ${isRequired}, ${qIndex})
+              RETURNING id
+            `) as Array<{ id: number }>;
+            const questionId = Number(qRows[0].id);
+
+            for (let optIndex = 0; optIndex < q.options.length; optIndex += 1) {
+              const opt = q.options[optIndex];
+              const label = typeof opt === 'string' ? opt : opt.label;
+              const details = typeof opt === 'string' ? '' : opt.details || '';
+              const url = typeof opt === 'string' ? '' : opt.url || '';
+              await tx`
+                INSERT INTO options (poll_id, question_id, label, details, url, position)
+                VALUES (${pollId}, ${questionId}, ${label}, ${details}, ${url}, ${optIndex})
+              `;
+            }
+          }
+        }
+
+        const wasSingleMatchingTitle =
+          existingQuestionRows.length === 1 &&
+          resolvedQuestions.length === 1 &&
+          poll.question === existingQuestionRows[0].question;
+        const newTitle =
+          question !== undefined
+            ? question.trim() || resolvedQuestions[0].question
+            : wasSingleMatchingTitle
+              ? resolvedQuestions[0].question
+              : poll.question;
+        const newDescription = description !== undefined ? description : poll.description;
+        const newAllowMultiple = Boolean(resolvedQuestions[0].allowMultiple);
+
+        await tx`
+          UPDATE polls
+          SET question = ${newTitle},
+              description = ${newDescription},
+              allow_multiple = ${newAllowMultiple}
+          WHERE id = ${pollId}
+        `;
+      } else {
+        // Metadata-only update (title, description, and/or single-question allowMultiple)
+        if (allowMultiple !== undefined && existingQuestionRows.length > 1) {
+          return {
+            status: 'invalid',
+            message: 'This is a multi-question poll; set `allowMultiple` on each item in `questions`.',
+          };
+        }
+
+        const newTitle = question !== undefined ? question.trim() : poll.question;
+        if (!newTitle) {
+          return { status: 'invalid', message: 'Please enter a poll question.' };
+        }
+        const newDescription = description !== undefined ? description : poll.description;
+        const newAllowMultiple =
+          allowMultiple !== undefined ? allowMultiple : Boolean(poll.allow_multiple);
+
+        await tx`
+          UPDATE polls
+          SET question = ${newTitle},
+              description = ${newDescription},
+              allow_multiple = ${newAllowMultiple}
+          WHERE id = ${pollId}
+        `;
+
+        if (existingQuestionRows.length === 1) {
+          const onlyQ = existingQuestionRows[0];
+          const updatedQText = question !== undefined ? newTitle : onlyQ.question;
+          const updatedQAllowMultiple =
+            allowMultiple !== undefined ? allowMultiple : Boolean(onlyQ.allow_multiple);
+          await tx`
+            UPDATE questions
+            SET question = ${updatedQText},
+                allow_multiple = ${updatedQAllowMultiple}
+            WHERE id = ${onlyQ.id} AND poll_id = ${pollId}
+          `;
+        }
+      }
+
+      return { status: 'ok' };
+    }
+  );
+
+  if (outcome.status !== 'ok') {
+    return outcome;
+  }
+
+  const updated = await getPoll(pollId);
+  if (!updated) {
+    return { status: 'not_found' };
+  }
+  return { status: 'ok', poll: updated };
 }
 
 export async function getPoll(

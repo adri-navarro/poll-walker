@@ -74,12 +74,15 @@ async function broadcastPollUpdate(pollId: string, actorName?: string): Promise<
     if (!publicPoll) return;
 
     const payload = JSON.stringify({
+      question: publicPoll.question,
+      description: publicPoll.description,
+      allowMultiple: publicPoll.allowMultiple,
       totalVoters: publicPoll.totalVoters,
       totalVotes: publicPoll.totalVotes,
       voters: publicPoll.voters,
       options: publicPoll.options,
       questions: publicPoll.questions,
-      lastActorName: actorName ?? '',
+      ...(actorName !== undefined ? { lastActorName: actorName } : {}),
     });
 
     for (const res of clients) {
@@ -272,7 +275,14 @@ app.get('/api/polls/:id/stream', async (req: Request<{ id: string }>, res: Respo
 });
 
 // Public Model Context Protocol (MCP) Streamable HTTP endpoint
-app.use('/mcp', createMcpRouter());
+app.use(
+  '/mcp',
+  createMcpRouter({
+    onPollUpdated: (pollId) => {
+      void broadcastPollUpdate(pollId);
+    },
+  })
+);
 
 // Serve built frontend in production (or whenever dist exists)
 const distDir = path.resolve(process.cwd(), 'dist');

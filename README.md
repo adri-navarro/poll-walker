@@ -114,6 +114,8 @@ Configure the server using environment variables (or `.env` when using Docker Co
 | `ENFORCE_IP_DEDUP` | `true` | Deduplicate votes by hashed client IP in addition to cookies. Set to `false` for shared office/event Wi-Fi. |
 | `IP_HASH_SECRET` | *(auto-generated)* | Secret key for HMAC-hashing client IPs. If unset or empty, a random secret is generated once and persisted in PostgreSQL (`app_settings`). |
 | `RETENTION_DAYS` | `365` | Polls with no activity (creation or votes) for this many days are deleted, along with their options and votes. Invalid or non-positive values fall back to `365`. |
+| `PUBLIC_BASE_URL` | *(inferred from request)* | Public base URL used to build shareable poll links returned by the MCP server (e.g. `https://pollwalker.itsadri.dev`). |
+| `MCP_CREATE_RATE_LIMIT` | `20` | Max polls a single IP can create via `/mcp` per 15-minute window. |
 | `HTTP_PORT` | `80` | *(Docker Compose)* Host port exposed by Nginx. |
 
 ## Privacy
@@ -135,10 +137,34 @@ The site ships Spanish/English legal pages (Aviso legal, Política de privacidad
 - **Routes:** `/aviso-legal`, `/privacidad`, `/cookies`, `/terminos` (linked from the footer and near the create/vote buttons).
 - **No cookie banner:** the only storage is the first-party `pw_voter_id` cookie (set when voting, needed to prevent duplicate votes and edit votes) and the `theme`/`lang` preferences in `localStorage`. All are strictly necessary or user-chosen preferences, exempt from consent under LSSI art. 22.2. If you add analytics or any third-party script, you must add consent handling and update the texts.
 
+## Public MCP Server
+
+Poll Walker exposes a **public, stateless Streamable HTTP MCP endpoint** at `/mcp` (no authentication required) so any AI assistant or MCP client can create and inspect polls directly.
+
+- **Endpoint:** `https://pollwalker.itsadri.dev/mcp` (or `http://localhost:3001/mcp` locally)
+- **Transport:** MCP Streamable HTTP (`POST /mcp`, CORS enabled)
+- **Tools:**
+  - `create_poll` — Create a single-question or multi-question poll (1–10 questions, 2–12 options each) with optional links (`url`), extra notes (`details`), single/multiple choice, and description. Returns the public shareable poll URL.
+  - `get_poll` — Retrieve a poll and its live results by ID or URL.
+  - `list_recent_polls` — List recently created public polls with their URLs and voter counts.
+
+### Client Configuration Example
+
+```json
+{
+  "mcpServers": {
+    "poll-walker": {
+      "url": "https://pollwalker.itsadri.dev/mcp"
+    }
+  }
+}
+```
+
 ## API Endpoints
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
+| `POST` | `/mcp` | Public Streamable HTTP MCP endpoint (`create_poll`, `get_poll`, `list_recent_polls`). |
 | `GET` | `/api/health` | Health check (`{ "status": "ok" }`). |
 | `GET` | `/api/polls` | List the 12 most recent polls. |
 | `POST` | `/api/polls` | Create a new poll. |
@@ -153,6 +179,8 @@ The site ships Spanish/English legal pages (Aviso legal, Política de privacidad
 poll-walker/
 ├── server/
 │   ├── index.ts          # Express API, SSE broadcaster, and static file server
+│   ├── mcp.ts            # Public Streamable HTTP MCP server (/mcp)
+│   ├── validation.ts     # Shared poll & option URL validation helpers
 │   └── db.ts             # PostgreSQL schema and query helpers (Bun.SQL)
 ├── src/
 │   ├── App.jsx           # Routing, theme toggle, and layout shell

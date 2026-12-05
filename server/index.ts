@@ -15,9 +15,9 @@ import {
   listRecentPolls,
   recordVote,
   updateVote,
-  type PollOptionInput,
-  type PollQuestionInput,
 } from './db.ts';
+import { createMcpRouter } from './mcp.ts';
+import { validateCreatePollInput } from './validation.ts';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
@@ -110,139 +110,15 @@ app.get('/api/polls', async (_req: Request, res: Response) => {
   }
 });
 
-type NormalizeUrlResult = { url: string; error?: undefined } | { url?: undefined; error: string };
-
-function normalizeOptionUrl(rawUrl: unknown): NormalizeUrlResult {
-  if (typeof rawUrl !== 'string') return { url: '' };
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return { url: '' };
-  if (trimmed.length > 500) {
-    return { error: 'Option links must be 500 characters or fewer.' };
-  }
-
-  const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
-  const candidate = hasScheme ? trimmed : `https://${trimmed}`;
-
-  try {
-    const parsed = new URL(candidate);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return { error: 'Option links must use http:// or https://.' };
-    }
-    if (!parsed.hostname || (!parsed.hostname.includes('.') && parsed.hostname !== 'localhost')) {
-      return { error: `Invalid link URL: "${trimmed}".` };
-    }
-    return { url: parsed.toString() };
-  } catch {
-    return { error: `Invalid link URL: "${trimmed}".` };
-  }
-}
-
-function parseAndValidateOptions(
-  rawOptions: unknown[]
-): { options: PollOptionInput[]; error?: undefined } | { options?: undefined; error: string } {
-  const cleanedOptions: PollOptionInput[] = [];
-  for (const opt of rawOptions) {
-    const optObj =
-      typeof opt === 'object' && opt !== null ? (opt as Record<string, unknown>) : null;
-    const label =
-      typeof opt === 'string'
-        ? opt.trim()
-        : typeof optObj?.label === 'string'
-          ? optObj.label.trim()
-          : '';
-    if (!label) continue;
-
-    if (label.length > 160) {
-      return { error: 'Each option must be 160 characters or fewer.' };
-    }
-
-    const details = typeof optObj?.details === 'string' ? optObj.details.trim() : '';
-    if (details.length > 240) {
-      return { error: 'Option details must be 240 characters or fewer.' };
-    }
-
-    const rawUrl = typeof optObj?.url === 'string' ? optObj.url : '';
-    const normalized = normalizeOptionUrl(rawUrl);
-    if (normalized.error) {
-      return { error: normalized.error };
-    }
-
-    cleanedOptions.push({ label, details, url: normalized.url });
-  }
-
-  if (cleanedOptions.length < 2) {
-    return { error: 'Please provide at least 2 poll options.' };
-  }
-  if (cleanedOptions.length > 12) {
-    return { error: 'A poll can have at most 12 options.' };
-  }
-
-  return { options: cleanedOptions };
-}
-
 app.post('/api/polls', async (req: Request, res: Response) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const rawTitle = typeof body.question === 'string' ? body.question.trim() : '';
-    const rawDescription = typeof body.description === 'string' ? body.description.trim() : '';
-
-    if (rawTitle.length > 280) {
-      return res.status(400).json({ error: 'Question must be 280 characters or fewer.' });
-    }
-    if (rawDescription.length > 500) {
-      return res.status(400).json({ error: 'Description must be 500 characters or fewer.' });
+    const validated = validateCreatePollInput(body);
+    if (validated.error !== undefined) {
+      return res.status(400).json({ error: validated.error });
     }
 
-    const rawQuestions = Array.isArray(body.questions) ? body.questions : null;
-    const cleanedQuestions: PollQuestionInput[] = [];
-
-    if (rawQuestions && rawQuestions.length > 0) {
-      if (rawQuestions.length > 10) {
-        return res.status(400).json({ error: 'A poll can have at most 10 questions.' });
-      }
-      for (const item of rawQuestions) {
-        const qObj =
-          typeof item === 'object' && item !== null ? (item as Record<string, unknown>) : null;
-        const qText = typeof qObj?.question === 'string' ? qObj.question.trim() : '';
-        if (!qText) {
-          return res.status(400).json({ error: 'Please enter a poll question.' });
-        }
-        if (qText.length > 280) {
-          return res.status(400).json({ error: 'Question must be 280 characters or fewer.' });
-        }
-        const rawOpts = Array.isArray(qObj?.options) ? qObj.options : [];
-        const parsed = parseAndValidateOptions(rawOpts);
-        if (parsed.error !== undefined) {
-          return res.status(400).json({ error: parsed.error });
-        }
-        cleanedQuestions.push({
-          question: qText,
-          allowMultiple: Boolean(qObj?.allowMultiple),
-          required: cleanedQuestions.length === 0 ? true : Boolean(qObj?.required),
-          options: parsed.options,
-        });
-      }
-    } else {
-      if (!rawTitle) {
-        return res.status(400).json({ error: 'Please enter a poll question.' });
-      }
-      const rawOptions: unknown[] = Array.isArray(body.options) ? body.options : [];
-      const parsed = parseAndValidateOptions(rawOptions);
-      if (parsed.error !== undefined) {
-        return res.status(400).json({ error: parsed.error });
-      }
-      cleanedQuestions.push({
-        question: rawTitle,
-        allowMultiple: Boolean(body.allowMultiple),
-        options: parsed.options,
-      });
-    }
-
-    const poll = await createPoll({
-      question: rawTitle || cleanedQuestions[0].question,
-      description: rawDescription,
-      questions: cleanedQuestions,
-    });
+    const poll = await createPoll(validated.data);
 
     res.status(201).json({ poll });
   } catch (err) {
@@ -395,12 +271,17 @@ app.get('/api/polls/:id/stream', async (req: Request<{ id: string }>, res: Respo
   }
 });
 
+// Public Model Context Protocol (MCP) Streamable HTTP endpoint
+app.use('/mcp', createMcpRouter());
+
 // Serve built frontend in production (or whenever dist exists)
 const distDir = path.resolve(process.cwd(), 'dist');
 if (fs.existsSync(distDir)) {
   app.use(express.static(distDir));
   app.get('/{*splat}', (req: Request, res: Response, next: NextFunction) => {
-    if (req.path.startsWith('/api/')) return next();
+    if (req.path.startsWith('/api/') || req.path === '/mcp' || req.path.startsWith('/mcp/')) {
+      return next();
+    }
     res.sendFile(path.join(distDir, 'index.html'));
   });
 }
